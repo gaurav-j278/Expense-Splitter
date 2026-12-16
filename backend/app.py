@@ -85,5 +85,73 @@ def login():
             "email": user["email"]
         }
     }), 200
+
+
+
+@app.route("/api/groups", methods=["POST"])
+def create_group():
+    data = request.get_json() or {}
+
+    name = data.get("name", "").strip()
+    created_by = data.get("created_by")
+
+    if not name or not created_by:
+        return jsonify({"error": "Group name and created_by user ID are required"}), 400
+
+    conn = get_db_connection()
+    try:
+        # 1. Create the group
+        cursor = conn.execute(
+            "INSERT INTO groups (name, created_by) VALUES (?, ?)",
+            (name, created_by)
+        )
+        group_id = cursor.lastrowid
+
+        # 2. Automatically add the creator as the first member of the group
+        conn.execute(
+            "INSERT INTO group_members (group_id, user_id) VALUES (?, ?)",
+            (group_id, created_by)
+        )
+        conn.commit()
+    except sqlite3.IntegrityError:
+        return jsonify({"error": "Invalid user ID"}), 400
+    finally:
+        conn.close()
+
+    return jsonify({
+        "message": "Group created successfully",
+        "group": {
+            "id": group_id,
+            "name": name,
+            "created_by": created_by
+        }
+    }), 201
+
+
+@app.route("/api/groups", methods=["GET"])
+def get_groups():
+    user_id = request.args.get("user_id")
+
+    if not user_id:
+        return jsonify({"error": "user_id query parameter is required"}), 400
+
+    conn = get_db_connection()
+    try:
+        rows = conn.execute(
+            """
+            SELECT g.id, g.name, g.created_by, g.created_at
+            FROM groups g
+            JOIN group_members gm ON g.id = gm.group_id
+            WHERE gm.user_id = ?
+            ORDER BY g.created_at DESC
+            """,
+            (user_id,)
+        ).fetchall()
+    finally:
+        conn.close()
+
+    groups = [dict(row) for row in rows]
+    return jsonify({"groups": groups}), 200
+
 if __name__ == "__main__":
     app.run(debug=True, port=5000)
