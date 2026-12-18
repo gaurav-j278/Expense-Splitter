@@ -53,6 +53,35 @@ def init_db():
         )
     """)
 
+    # 4. Expenses table (stores each shared bill in integer paise)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS expenses (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            group_id INTEGER NOT NULL,
+            paid_by INTEGER NOT NULL,
+            description TEXT NOT NULL,
+            amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
+            split_type TEXT NOT NULL CHECK (split_type IN ('equal', 'exact', 'percentage')),
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (group_id) REFERENCES groups (id),
+            FOREIGN KEY (paid_by) REFERENCES users (id)
+        )
+    """)
+
+    # 5. Expense Splits table (stores each member's individual share in integer paise)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS expense_splits (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            expense_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            amount_paise INTEGER NOT NULL CHECK (amount_paise >= 0),
+            UNIQUE (expense_id, user_id),
+            FOREIGN KEY (expense_id) REFERENCES expenses (id) ON DELETE CASCADE,
+            FOREIGN KEY (user_id) REFERENCES users (id)
+        )
+    """)
+
+    
     conn.commit()
     conn.close()
 
