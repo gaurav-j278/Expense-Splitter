@@ -10,6 +10,9 @@ function GroupDetail({ group, user, onBack }) {
   const [members, setMembers] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [balances, setBalances] = useState([]);
+  const [suggestedSettlements, setSuggestedSettlements] = useState([]);
+  const [settlements, setSettlements] = useState([]);
+  const [settleError, setSettleError] = useState("");
 
   // Add member form state
   const [memberEmail, setMemberEmail] = useState("");
@@ -27,16 +30,18 @@ function GroupDetail({ group, user, onBack }) {
 
   const loadGroupData = useCallback(async () => {
     try {
-      const [membersRes, expensesRes, balancesRes] = await Promise.all([
+      const [membersRes, expensesRes, balancesRes, settlementsRes] = await Promise.all([
         fetch(`${API_BASE}/api/groups/${group.id}/members`),
         fetch(`${API_BASE}/api/groups/${group.id}/expenses`),
         fetch(`${API_BASE}/api/groups/${group.id}/balances`),
+        fetch(`${API_BASE}/api/groups/${group.id}/settlements`),
       ]);
 
-      const [membersData, expensesData, balancesData] = await Promise.all([
+      const [membersData, expensesData, balancesData, settlementsData] = await Promise.all([
         membersRes.json(),
         expensesRes.json(),
         balancesRes.json(),
+        settlementsRes.json(),
       ]);
 
       if (membersRes.ok) {
@@ -46,7 +51,11 @@ function GroupDetail({ group, user, onBack }) {
         );
       }
       if (expensesRes.ok) setExpenses(expensesData.expenses);
-      if (balancesRes.ok) setBalances(balancesData.balances);
+      if (balancesRes.ok) {
+        setBalances(balancesData.balances);
+        setSuggestedSettlements(balancesData.suggested_settlements || []);
+      }
+      if (settlementsRes.ok) setSettlements(settlementsData.settlements);
     } catch {
       setExpenseError("Could not load group data. Is Flask running?");
     }
@@ -65,6 +74,32 @@ function GroupDetail({ group, user, onBack }) {
     setSelectedParticipants(memberList.map((m) => m.id));
     setCustomValues({});
     setExpenseError("");
+  }
+
+  async function handleSettleUp(suggestion) {
+    setSettleError("");
+
+    try {
+      const res = await fetch(`${API_BASE}/api/groups/${group.id}/settlements`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          payer_id: suggestion.from_user_id,
+          payee_id: suggestion.to_user_id,
+          amount_paise: suggestion.amount_paise,
+        }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        setSettleError(data.error || "Could not record settlement");
+        return;
+      }
+
+      loadGroupData();
+    } catch {
+      setSettleError("Could not connect to backend.");
+    }
   }
 
   async function handleAddMember(e) {
@@ -238,9 +273,49 @@ function GroupDetail({ group, user, onBack }) {
         </div>
       </section>
 
+      {/* 2. Suggested Settlements (Who Pays Whom) */}
+      <section style={{ marginTop: "24px" }}>
+        <h2>Who Pays Whom</h2>
+        {settleError && <p style={{ color: "#ff6b6b" }}>{settleError}</p>}
+
+        {suggestedSettlements.length === 0 ? (
+          <p style={{ color: "#4ade80" }}>Everyone is all settled up!</p>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+            {suggestedSettlements.map((s) => (
+              <div
+                key={`${s.from_user_id}-${s.to_user_id}`}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  padding: "12px 14px",
+                  backgroundColor: "#22242d",
+                  borderRadius: "8px",
+                  border: "1px solid #2e303a",
+                  gap: "12px",
+                }}
+              >
+                <span>
+                  <strong>{s.from_name}</strong> pays <strong>{s.to_name}</strong>{" "}
+                  <strong style={{ color: "#fbbf24" }}>{formatRupees(s.amount_paise)}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleSettleUp(s)}
+                  style={{ padding: "6px 12px", cursor: "pointer", fontWeight: 600 }}
+                >
+                  Settle Up
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       <hr style={{ margin: "28px 0", borderColor: "#2e303a" }} />
 
-      {/* 2. Members Section */}
+      {/* 3. Members Section */}
       <section>
         <h2>Members ({members.length})</h2>
         <p style={{ color: "#9ca3af", marginTop: "4px" }}>
@@ -266,7 +341,7 @@ function GroupDetail({ group, user, onBack }) {
 
       <hr style={{ margin: "28px 0", borderColor: "#2e303a" }} />
 
-      {/* 3. Add / Edit Expense Section */}
+      {/* 4. Add / Edit Expense Section */}
       <section>
         <h2>{editingExpenseId ? "Edit Expense" : "Add Expense"}</h2>
         {expenseError && <p style={{ color: "#ff6b6b" }}>{expenseError}</p>}
@@ -380,7 +455,7 @@ function GroupDetail({ group, user, onBack }) {
 
       <hr style={{ margin: "28px 0", borderColor: "#2e303a" }} />
 
-      {/* 4. Expense History Section */}
+      {/* 5. Expense History Section */}
       <section>
         <h2>Expense History ({expenses.length})</h2>
         {expenses.length === 0 ? (
@@ -426,6 +501,38 @@ function GroupDetail({ group, user, onBack }) {
                     Delete
                   </button>
                 </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <hr style={{ margin: "28px 0", borderColor: "#2e303a" }} />
+
+      {/* 6. Settlement History Section */}
+      <section>
+        <h2>Settlement History ({settlements.length})</h2>
+        {settlements.length === 0 ? (
+          <p style={{ color: "#9ca3af" }}>No settlements recorded yet.</p>
+        ) : (
+          <ul style={{ listStyle: "none", padding: 0, display: "flex", flexDirection: "column", gap: "8px" }}>
+            {settlements.map((s) => (
+              <li
+                key={s.id}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  padding: "12px 14px",
+                  backgroundColor: "#22242d",
+                  borderRadius: "8px",
+                  border: "1px solid #2e303a",
+                }}
+              >
+                <span>
+                  <strong>{s.payer_name}</strong> paid <strong>{s.payee_name}</strong>
+                </span>
+                <strong style={{ color: "#4ade80" }}>{formatRupees(s.amount_paise)}</strong>
               </li>
             ))}
           </ul>
