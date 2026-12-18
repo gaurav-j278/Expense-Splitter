@@ -81,6 +81,22 @@ def init_db():
         )
     """)
 
+    # 6. Settlements table (records repayments between group members in integer paise)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS settlements (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            group_id INTEGER NOT NULL,
+            payer_id INTEGER NOT NULL,
+            payee_id INTEGER NOT NULL,
+            amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            CHECK (payer_id != payee_id),
+            FOREIGN KEY (group_id) REFERENCES groups (id),
+            FOREIGN KEY (payer_id) REFERENCES users (id),
+            FOREIGN KEY (payee_id) REFERENCES users (id)
+        )
+    """)
+
     
     conn.commit()
     conn.close()

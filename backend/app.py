@@ -400,6 +400,46 @@ def get_expenses(group_id):
 
     return jsonify({"expenses": expenses}), 200
 
+def simplify_debts(balances):
+    """Compute minimum transfers needed to settle all non-zero net balances."""
+    debtors = [
+        {"user_id": b["user_id"], "name": b["name"], "amount": -b["net_paise"]}
+        for b in balances if b["net_paise"] < 0
+    ]
+    creditors = [
+        {"user_id": b["user_id"], "name": b["name"], "amount": b["net_paise"]}
+        for b in balances if b["net_paise"] > 0
+    ]
+
+    debtors.sort(key=lambda x: x["amount"], reverse=True)
+    creditors.sort(key=lambda x: x["amount"], reverse=True)
+
+    suggestions = []
+    i, j = 0, 0
+    while i < len(debtors) and j < len(creditors):
+        debtor = debtors[i]
+        creditor = creditors[j]
+        transfer = min(debtor["amount"], creditor["amount"])
+
+        suggestions.append({
+            "from_user_id": debtor["user_id"],
+            "from_name": debtor["name"],
+            "to_user_id": creditor["user_id"],
+            "to_name": creditor["name"],
+            "amount_paise": transfer
+        })
+
+        debtor["amount"] -= transfer
+        creditor["amount"] -= transfer
+
+        if debtor["amount"] == 0:
+            i += 1
+        if creditor["amount"] == 0:
+            j += 1
+
+    return suggestions
+
+
 @app.route("/api/groups/<int:group_id>/balances", methods=["GET"])
 def get_group_balances(group_id):
     conn = get_db_connection()
@@ -438,26 +478,127 @@ def get_group_balances(group_id):
             """,
             (group_id,)
         ).fetchall()
+
+        settled_paid_rows = conn.execute(
+            """
+            SELECT payer_id, SUM(amount_paise) AS total_settled_paid
+            FROM settlements
+            WHERE group_id = ?
+            GROUP BY payer_id
+            """,
+            (group_id,)
+        ).fetchall()
+
+        settled_received_rows = conn.execute(
+            """
+            SELECT payee_id, SUM(amount_paise) AS total_settled_received
+            FROM settlements
+            WHERE group_id = ?
+            GROUP BY payee_id
+            """,
+            (group_id,)
+        ).fetchall()
     finally:
         conn.close()
 
     paid_map = {row["paid_by"]: row["total_paid"] for row in paid_rows}
     owed_map = {row["user_id"]: row["total_owed"] for row in owed_rows}
+    settled_paid_map = {row["payer_id"]: row["total_settled_paid"] for row in settled_paid_rows}
+    settled_received_map = {row["payee_id"]: row["total_settled_received"] for row in settled_received_rows}
 
     balances = []
     for m in members:
         paid_paise = paid_map.get(m["id"], 0)
         owed_paise = owed_map.get(m["id"], 0)
+        settled_paid = settled_paid_map.get(m["id"], 0)
+        settled_received = settled_received_map.get(m["id"], 0)
+        net_paise = (paid_paise - owed_paise) + settled_paid - settled_received
         balances.append({
             "user_id": m["id"],
             "name": m["name"],
             "email": m["email"],
             "paid_paise": paid_paise,
             "owed_paise": owed_paise,
-            "net_paise": paid_paise - owed_paise
+            "settled_paid_paise": settled_paid,
+            "settled_received_paise": settled_received,
+            "net_paise": net_paise
         })
 
-    return jsonify({"balances": balances}), 200
+    return jsonify({
+        "balances": balances,
+        "suggested_settlements": simplify_debts(balances)
+    }), 200
+
+
+@app.route("/api/groups/<int:group_id>/settlements", methods=["POST"])
+def add_settlement(group_id):
+    data = request.get_json() or {}
+    payer_id = data.get("payer_id")
+    payee_id = data.get("payee_id")
+    amount_paise = data.get("amount_paise")
+
+    if not isinstance(amount_paise, int) or isinstance(amount_paise, bool) or amount_paise <= 0:
+        return jsonify({"error": "amount_paise must be a positive integer"}), 400
+    if payer_id == payee_id:
+        return jsonify({"error": "Payer and payee must be different users"}), 400
+
+    conn = get_db_connection()
+    try:
+        member_rows = conn.execute(
+            "SELECT user_id FROM group_members WHERE group_id = ?",
+            (group_id,)
+        ).fetchall()
+        member_ids = {row["user_id"] for row in member_rows}
+
+        if not member_ids:
+            return jsonify({"error": "Group not found or has no members"}), 404
+        if payer_id not in member_ids or payee_id not in member_ids:
+            return jsonify({"error": "Both payer and payee must be members of the group"}), 400
+
+        cursor = conn.execute(
+            """
+            INSERT INTO settlements (group_id, payer_id, payee_id, amount_paise)
+            VALUES (?, ?, ?, ?)
+            """,
+            (group_id, payer_id, payee_id, amount_paise)
+        )
+        settlement_id = cursor.lastrowid
+        conn.commit()
+    finally:
+        conn.close()
+
+    return jsonify({
+        "message": "Settlement recorded successfully",
+        "settlement": {
+            "id": settlement_id,
+            "group_id": group_id,
+            "payer_id": payer_id,
+            "payee_id": payee_id,
+            "amount_paise": amount_paise
+        }
+    }), 201
+
+
+@app.route("/api/groups/<int:group_id>/settlements", methods=["GET"])
+def get_settlements(group_id):
+    conn = get_db_connection()
+    try:
+        rows = conn.execute(
+            """
+            SELECT s.id, s.group_id, s.payer_id, u1.name AS payer_name,
+                   s.payee_id, u2.name AS payee_name, s.amount_paise, s.created_at
+            FROM settlements s
+            JOIN users u1 ON s.payer_id = u1.id
+            JOIN users u2 ON s.payee_id = u2.id
+            WHERE s.group_id = ?
+            ORDER BY s.created_at DESC, s.id DESC
+            """,
+            (group_id,)
+        ).fetchall()
+    finally:
+        conn.close()
+
+    return jsonify({"settlements": [dict(row) for row in rows]}), 200
 
 
 @app.route("/api/expenses/<int:expense_id>", methods=["PUT"])
