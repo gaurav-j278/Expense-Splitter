@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import GroupDetail from "./GroupDetail"; // <-- NEW (1)
+import GroupDetail from "./GroupDetail";
 
 function App() {
   const [isLoginMode, setIsLoginMode] = useState(true);
@@ -13,7 +13,16 @@ function App() {
   const [groups, setGroups] = useState([]);
   const [groupName, setGroupName] = useState("");
   const [groupError, setGroupError] = useState("");
-  const [selectedGroup, setSelectedGroup] = useState(null); // <-- NEW (2)
+  const [selectedGroup, setSelectedGroup] = useState(null);
+
+  // Live password strength rules (used in Sign Up mode)  // <-- NEW
+  const passwordChecks = [                                // <-- NEW
+    { label: "At least 8 characters", met: password.length >= 8 },
+    { label: "One uppercase letter (A-Z)", met: /[A-Z]/.test(password) },
+    { label: "One lowercase letter (a-z)", met: /[a-z]/.test(password) },
+    { label: "One number (0-9)", met: /\d/.test(password) },
+    { label: "One special character (@, #, !, $...)", met: /[^A-Za-z0-9\s]/.test(password) },
+  ];
 
   // Fetch the logged-in user's groups whenever `user` changes
   useEffect(() => {
@@ -40,6 +49,15 @@ function App() {
   async function handleSubmit(e) {
     e.preventDefault();
     setError("");
+
+    // Instant client-side check before calling Flask (Sign Up only)  // <-- NEW
+    if (!isLoginMode) {                                               // <-- NEW
+      const failedCheck = passwordChecks.find((check) => !check.met); // <-- NEW
+      if (failedCheck) {                                              // <-- NEW
+        setError(`Password requirement missing: ${failedCheck.label}`);
+        return;
+      }
+    }
 
     const endpoint = isLoginMode ? "/api/login" : "/api/signup";
     const payload = isLoginMode
@@ -96,14 +114,13 @@ function App() {
 
   function handleLogout() {
     setUser(null);
-    setSelectedGroup(null); // <-- NEW (3)
+    setSelectedGroup(null);
     setError("");
     setGroupError("");
   }
 
   // View 1: Shown when a user is logged in
   if (user) {
-    // <-- NEW (4a): Show GroupDetail when a group is selected
     if (selectedGroup) {
       return (
         <GroupDetail
@@ -154,7 +171,6 @@ function App() {
         ) : (
           <ul style={{ listStyle: "none", padding: 0, display: "flex", flexDirection: "column", gap: "10px" }}>
             {groups.map((group) => (
-              // <-- NEW (4b): Clickable group card
               <li
                 key={group.id}
                 onClick={() => setSelectedGroup(group)}
@@ -217,6 +233,31 @@ function App() {
           required
           style={{ padding: "10px" }}
         />
+
+        {/* Live Password Checklist (Sign Up mode only) */}   {/* <-- NEW */}
+        {!isLoginMode && (
+          <div
+            style={{
+              padding: "10px 12px",
+              backgroundColor: "#22242d",
+              borderRadius: "8px",
+              border: "1px solid #2e303a",
+              fontSize: "0.85rem",
+              display: "flex",
+              flexDirection: "column",
+              gap: "4px",
+            }}
+          >
+            {passwordChecks.map((check) => (
+              <span
+                key={check.label}
+                style={{ color: check.met ? "#4ade80" : "#9ca3af" }}
+              >
+                {check.met ? "✓" : "○"} {check.label}
+              </span>
+            ))}
+          </div>
+        )}
 
         <button type="submit" style={{ padding: "10px", cursor: "pointer" }}>
           {isLoginMode ? "Log In" : "Sign Up"}

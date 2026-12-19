@@ -1,3 +1,4 @@
+import re
 import sqlite3
 from flask import Flask, jsonify, request
 from flask_cors import CORS
@@ -10,6 +11,32 @@ CORS(app)
 
 # Ensure tables exist whenever the Flask server starts
 init_db()
+
+EMAIL_PATTERN = re.compile(
+    r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$"
+)
+
+
+def is_valid_email(email):
+    """Check that email matches a standard format like name@domain.com."""
+    if ".." in email:
+        return False
+    return bool(EMAIL_PATTERN.match(email))
+
+
+def validate_password_strength(password):
+    """Return an error message if password is too weak, or None if strong."""
+    if len(password) < 8:
+        return "Password must be at least 8 characters long"
+    if not re.search(r"[A-Z]", password):
+        return "Password must include at least one uppercase letter"
+    if not re.search(r"[a-z]", password):
+        return "Password must include at least one lowercase letter"
+    if not re.search(r"\d", password):
+        return "Password must include at least one number"
+    if not re.search(r"[^A-Za-z0-9\s]", password):
+        return "Password must include at least one special character (e.g., @, #, !, $)"
+    return None
 
 
 @app.route("/api/health")
@@ -30,6 +57,13 @@ def signup():
 
     if not name or not email or not password:
         return jsonify({"error": "Name, email, and password are required"}), 400
+
+    if not is_valid_email(email):                                                                   # <-- NEW
+        return jsonify({"error": "Please enter a valid email address (e.g., name@domain.com)"}), 400  # <-- NEW
+
+    password_error = validate_password_strength(password)                                           # <-- NEW
+    if password_error:                                                                              # <-- NEW
+        return jsonify({"error": password_error}), 400                                              # <-- NEW
 
     password_hash = generate_password_hash(password)
 
