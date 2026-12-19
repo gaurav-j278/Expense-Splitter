@@ -20,7 +20,77 @@ h1 {
   font-size: 1.8rem;
 }
 
+h2 {
+  font-size: 1.25rem;
+  margin-bottom: 12px;
+}
+
 input,
+select,
 button {
   font: inherit;
+}
+
+input:not([type="checkbox"]),
+select {
+  background-color: #1a1c24;
+  color: #f3f4f6;
+  border: 1px solid #353945;
+  border-radius: 8px;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+input:not([type="checkbox"]):focus,
+select:focus {
+  border-color: #60a5fa;
+}
+
+input::placeholder {
+  color: #8b92a5;
+}
+
+button {
+  background-color: #2b2f3c;
+  color: #f3f4f6;
+  border: 1px solid #3e4454;
+  border-radius: 8px;
+  font-weight: 500;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+button:hover {
+  background-color: #363b4b;
+  border-color: #525a70;
+}
+
+button[type="submit"] {
+  background-color: #3b82f6;
+  border-color: #3b82f6;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+button[type="submit"]:hover {
+  background-color: #2563eb;
+  border-color: #2563eb;
+}
+
+/* Mobile responsiveness */
+@media (max-width: 600px) {
+  #root > div {
+    padding: 20px 16px !important;
+  }
+
+  h1 {
+    font-size: 1.45rem;
+  }
+
+  h2 {
+    font-size: 1.15rem;
+  }
+
+  form > div {
+    flex-wrap: wrap;
+  }
 }
