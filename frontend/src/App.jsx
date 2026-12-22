@@ -13,10 +13,12 @@ function App() {
   const [groups, setGroups] = useState([]);
   const [groupName, setGroupName] = useState("");
   const [groupError, setGroupError] = useState("");
+  const [joinCode, setJoinCode] = useState("");           
+  const [joinError, setJoinError] = useState("");         
   const [selectedGroup, setSelectedGroup] = useState(null);
 
-  // Live password strength rules (used in Sign Up mode)  // <-- NEW
-  const passwordChecks = [                                // <-- NEW
+  // Live password strength rules (used in Sign Up mode)
+  const passwordChecks = [
     { label: "At least 8 characters", met: password.length >= 8 },
     { label: "One uppercase letter (A-Z)", met: /[A-Z]/.test(password) },
     { label: "One lowercase letter (a-z)", met: /[a-z]/.test(password) },
@@ -50,10 +52,9 @@ function App() {
     e.preventDefault();
     setError("");
 
-    // Instant client-side check before calling Flask (Sign Up only)  // <-- NEW
-    if (!isLoginMode) {                                               // <-- NEW
-      const failedCheck = passwordChecks.find((check) => !check.met); // <-- NEW
-      if (failedCheck) {                                              // <-- NEW
+    if (!isLoginMode) {
+      const failedCheck = passwordChecks.find((check) => !check.met);
+      if (failedCheck) {
         setError(`Password requirement missing: ${failedCheck.label}`);
         return;
       }
@@ -112,11 +113,38 @@ function App() {
     }
   }
 
+  async function handleJoinGroup(e) {                     
+    e.preventDefault();
+    setJoinError("");
+
+    try {
+      const response = await fetch("http://127.0.0.1:5000/api/groups/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ invite_code: joinCode, user_id: user.id }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setJoinError(data.error || "Could not join group");
+        return;
+      }
+
+      setGroups((prevGroups) => [data.group, ...prevGroups]);
+      setJoinCode("");
+    } catch {
+      setJoinError("Could not connect to backend. Is Flask running?");
+    }
+  }
+
   function handleLogout() {
     setUser(null);
     setSelectedGroup(null);
     setError("");
     setGroupError("");
+    setJoinError("");                                     
+    setJoinCode("");                                      
   }
 
   // View 1: Shown when a user is logged in
@@ -151,7 +179,7 @@ function App() {
           <p style={{ color: "#ff6b6b", marginBottom: "12px" }}>{groupError}</p>
         )}
 
-        <form onSubmit={handleCreateGroup} style={{ display: "flex", gap: "10px", marginBottom: "28px" }}>
+        <form onSubmit={handleCreateGroup} style={{ display: "flex", gap: "10px", marginBottom: "24px" }}>
           <input
             type="text"
             placeholder="e.g., Mussoorie Trip, Hostel Wing B"
@@ -165,9 +193,29 @@ function App() {
           </button>
         </form>
 
+        <h2>Join a Group with Code</h2>                 
+        {joinError && (                             
+          <p style={{ color: "#ff6b6b", marginBottom: "12px" }}>{joinError}</p>
+        )}
+
+        <form onSubmit={handleJoinGroup} style={{ display: "flex", gap: "10px", marginBottom: "28px" }}>
+          <input
+            type="text"
+            placeholder="Enter 6-character code (e.g., R7K2MP)"
+            value={joinCode}
+            onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+            maxLength={6}
+            required
+            style={{ flex: 1, padding: "10px", letterSpacing: "1px" }}
+          />
+          <button type="submit" style={{ padding: "10px 16px", cursor: "pointer" }}>
+            Join
+          </button>
+        </form>
+
         <h2>Your Groups</h2>
         {groups.length === 0 ? (
-          <p style={{ color: "#9ca3af" }}>You haven&apos;t joined any groups yet. Create one above!</p>
+          <p style={{ color: "#9ca3af" }}>You haven&apos;t joined any groups yet. Create or join one above!</p>
         ) : (
           <ul style={{ listStyle: "none", padding: 0, display: "flex", flexDirection: "column", gap: "10px" }}>
             {groups.map((group) => (
@@ -182,9 +230,17 @@ function App() {
                   cursor: "pointer",
                   display: "flex",
                   justifyContent: "space-between",
+                  alignItems: "center",
                 }}
               >
-                <strong>{group.name}</strong>
+                <div>
+                  <strong>{group.name}</strong>
+                  {group.invite_code && (                 
+                    <div style={{ fontSize: "0.8rem", color: "#9ca3af", marginTop: "2px" }}>
+                      Code: <span style={{ color: "#60a5fa", fontWeight: 600 }}>{group.invite_code}</span>
+                    </div>
+                  )}
+                </div>
                 <span style={{ color: "#9ca3af" }}>Open →</span>
               </li>
             ))}
@@ -234,7 +290,7 @@ function App() {
           style={{ padding: "10px" }}
         />
 
-        {/* Live Password Checklist (Sign Up mode only) */}   {/* <-- NEW */}
+        {/* Live Password Checklist (Sign Up mode only) */}
         {!isLoginMode && (
           <div
             style={{

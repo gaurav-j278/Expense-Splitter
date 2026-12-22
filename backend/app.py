@@ -1,10 +1,11 @@
 import re
 import sqlite3
+
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 from werkzeug.security import generate_password_hash, check_password_hash
 
-from database import get_db_connection, init_db
+from database import get_db_connection, init_db, generate_invite_code
 
 app = Flask(__name__)
 CORS(app)
@@ -134,10 +135,12 @@ def create_group():
 
     conn = get_db_connection()
     try:
-        # 1. Create the group
+        invite_code = generate_invite_code(conn)                              # <-- NEW
+
+        # 1. Create the group with its unique invite code
         cursor = conn.execute(
-            "INSERT INTO groups (name, created_by) VALUES (?, ?)",
-            (name, created_by)
+            "INSERT INTO groups (name, invite_code, created_by) VALUES (?, ?, ?)",  # <-- NEW
+            (name, invite_code, created_by)                                         # <-- NEW
         )
         group_id = cursor.lastrowid
 
@@ -157,6 +160,7 @@ def create_group():
         "group": {
             "id": group_id,
             "name": name,
+            "invite_code": invite_code,                                       # <-- NEW
             "created_by": created_by
         }
     }), 201
@@ -173,7 +177,7 @@ def get_groups():
     try:
         rows = conn.execute(
             """
-            SELECT g.id, g.name, g.created_by, g.created_at
+            SELECT g.id, g.name, g.invite_code, g.created_by, g.created_at
             FROM groups g
             JOIN group_members gm ON g.id = gm.group_id
             WHERE gm.user_id = ?
@@ -187,6 +191,49 @@ def get_groups():
     groups = [dict(row) for row in rows]
     return jsonify({"groups": groups}), 200
 
+
+@app.route("/api/groups/join", methods=["POST"])                              # <-- NEW
+def join_group():                                                             # <-- NEW
+    data = request.get_json() or {}
+
+    invite_code = data.get("invite_code", "").strip().upper()
+    user_id = data.get("user_id")
+
+    if not invite_code or not user_id:
+        return jsonify({"error": "Invite code and user ID are required"}), 400
+
+    conn = get_db_connection()
+    try:
+        group = conn.execute(
+            "SELECT id, name, invite_code, created_by, created_at FROM groups WHERE invite_code = ?",
+            (invite_code,)
+        ).fetchone()
+
+        if group is None:
+            return jsonify({"error": "Invalid invite code. Please check and try again."}), 404
+
+        already_member = conn.execute(
+            "SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?",
+            (group["id"], user_id)
+        ).fetchone()
+
+        if already_member is not None:
+            return jsonify({"error": "You are already a member of this group"}), 409
+
+        conn.execute(
+            "INSERT INTO group_members (group_id, user_id) VALUES (?, ?)",
+            (group["id"], user_id)
+        )
+        conn.commit()
+    except sqlite3.IntegrityError:
+        return jsonify({"error": "Invalid user ID"}), 400
+    finally:
+        conn.close()
+
+    return jsonify({
+        "message": "Joined group successfully",
+        "group": dict(group)
+    }), 200
 
 @app.route("/api/groups/<int:group_id>/members", methods=["POST"])
 def add_group_member(group_id):
