@@ -1,30 +1,58 @@
 import { useState, useEffect } from "react";
 import GroupDetail from "./GroupDetail";
 
+function getPasswordChecks(pw) {
+  return [
+    { label: "At least 8 characters", met: pw.length >= 8 },
+    { label: "One uppercase letter (A-Z)", met: /[A-Z]/.test(pw) },
+    { label: "One lowercase letter (a-z)", met: /[a-z]/.test(pw) },
+    { label: "One number (0-9)", met: /\d/.test(pw) },
+    { label: "One special character (@, #, !, $...)", met: /[^A-Za-z0-9\s]/.test(pw) },
+  ];
+}
+
 function App() {
   const [isLoginMode, setIsLoginMode] = useState(true);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [user, setUser] = useState(null);
+  const [user, setUser] = useState(() => {
+    try {
+      const saved = localStorage.getItem("expense_splitter_user");
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
   const [error, setError] = useState("");
 
   // Group dashboard state
   const [groups, setGroups] = useState([]);
   const [groupName, setGroupName] = useState("");
   const [groupError, setGroupError] = useState("");
-  const [joinCode, setJoinCode] = useState("");           
-  const [joinError, setJoinError] = useState("");         
+  const [joinCode, setJoinCode] = useState("");
+  const [joinError, setJoinError] = useState("");
   const [selectedGroup, setSelectedGroup] = useState(null);
 
-  // Live password strength rules (used in Sign Up mode)
-  const passwordChecks = [
-    { label: "At least 8 characters", met: password.length >= 8 },
-    { label: "One uppercase letter (A-Z)", met: /[A-Z]/.test(password) },
-    { label: "One lowercase letter (a-z)", met: /[a-z]/.test(password) },
-    { label: "One number (0-9)", met: /\d/.test(password) },
-    { label: "One special character (@, #, !, $...)", met: /[^A-Za-z0-9\s]/.test(password) },
-  ];
+  // Change Password modal state
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+  const [passwordSuccess, setPasswordSuccess] = useState("");
+
+  const signupPasswordChecks = getPasswordChecks(password);
+  const newPasswordChecks = getPasswordChecks(newPassword);
+
+  // Sync logged-in user to localStorage so page refreshes stay logged in
+  useEffect(() => {
+    if (user) {
+      localStorage.setItem("expense_splitter_user", JSON.stringify(user));
+    } else {
+      localStorage.removeItem("expense_splitter_user");
+    }
+  }, [user]);
 
   // Fetch the logged-in user's groups whenever `user` changes
   useEffect(() => {
@@ -53,7 +81,7 @@ function App() {
     setError("");
 
     if (!isLoginMode) {
-      const failedCheck = passwordChecks.find((check) => !check.met);
+      const failedCheck = signupPasswordChecks.find((check) => !check.met);
       if (failedCheck) {
         setError(`Password requirement missing: ${failedCheck.label}`);
         return;
@@ -113,7 +141,7 @@ function App() {
     }
   }
 
-  async function handleJoinGroup(e) {                     
+  async function handleJoinGroup(e) {
     e.preventDefault();
     setJoinError("");
 
@@ -138,13 +166,66 @@ function App() {
     }
   }
 
+  function closePasswordModal() {
+    setShowPasswordModal(false);
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setPasswordError("");
+    setPasswordSuccess("");
+  }
+
+  async function handleChangePassword(e) {
+    e.preventDefault();
+    setPasswordError("");
+    setPasswordSuccess("");
+
+    if (newPassword !== confirmPassword) {
+      setPasswordError("New passwords do not match.");
+      return;
+    }
+
+    const failedCheck = newPasswordChecks.find((check) => !check.met);
+    if (failedCheck) {
+      setPasswordError(`Password requirement missing: ${failedCheck.label}`);
+      return;
+    }
+
+    try {
+      const response = await fetch("http://127.0.0.1:5000/api/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          user_id: user.id,
+          current_password: currentPassword,
+          new_password: newPassword,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setPasswordError(data.error || "Could not update password");
+        return;
+      }
+
+      setPasswordSuccess("Password updated successfully!");
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+    } catch {
+      setPasswordError("Could not connect to backend. Is Flask running?");
+    }
+  }
+
   function handleLogout() {
     setUser(null);
     setSelectedGroup(null);
+    setShowPasswordModal(false);
     setError("");
     setGroupError("");
-    setJoinError("");                                     
-    setJoinCode("");                                      
+    setJoinError("");
+    setJoinCode("");
   }
 
   // View 1: Shown when a user is logged in
@@ -161,14 +242,27 @@ function App() {
 
     return (
       <div style={{ padding: "40px", fontFamily: "sans-serif", maxWidth: "550px", margin: "0 auto" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "16px" }}>
-          <h1>Expense Splitter</h1>
-          <button onClick={handleLogout} style={{ padding: "8px 14px", cursor: "pointer" }}>
-            Log Out
-          </button>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
+          <h1 style={{ margin: 0 }}>Expense Splitter</h1>
+          <div style={{ display: "flex", gap: "8px" }}>
+            <button
+              type="button"
+              onClick={() => setShowPasswordModal(true)}
+              style={{ padding: "8px 12px", cursor: "pointer" }}
+            >
+              Change Password
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              style={{ padding: "8px 14px", cursor: "pointer" }}
+            >
+              Log Out
+            </button>
+          </div>
         </div>
 
-        <p style={{ marginTop: "4px", color: "#9ca3af" }}>
+        <p style={{ marginTop: "8px", color: "#9ca3af" }}>
           Signed in as <strong>{user.name}</strong> ({user.email})
         </p>
 
@@ -193,8 +287,8 @@ function App() {
           </button>
         </form>
 
-        <h2>Join a Group with Code</h2>                 
-        {joinError && (                             
+        <h2>Join a Group with Code</h2>
+        {joinError && (
           <p style={{ color: "#ff6b6b", marginBottom: "12px" }}>{joinError}</p>
         )}
 
@@ -235,7 +329,7 @@ function App() {
               >
                 <div>
                   <strong>{group.name}</strong>
-                  {group.invite_code && (                 
+                  {group.invite_code && (
                     <div style={{ fontSize: "0.8rem", color: "#9ca3af", marginTop: "2px" }}>
                       Code: <span style={{ color: "#60a5fa", fontWeight: 600 }}>{group.invite_code}</span>
                     </div>
@@ -245,6 +339,120 @@ function App() {
               </li>
             ))}
           </ul>
+        )}
+
+        {/* Change Password Modal */}
+        {showPasswordModal && (
+          <div
+            onClick={closePasswordModal}
+            style={{
+              position: "fixed",
+              inset: 0,
+              backgroundColor: "rgba(0, 0, 0, 0.72)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "16px",
+              zIndex: 1000,
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                backgroundColor: "#1b1d24",
+                border: "1px solid #2e303a",
+                borderRadius: "12px",
+                padding: "24px",
+                width: "100%",
+                maxWidth: "420px",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
+                <h2 style={{ margin: 0 }}>Change Password</h2>
+                <button type="button" onClick={closePasswordModal} style={{ padding: "4px 10px", cursor: "pointer" }}>
+                  ×
+                </button>
+              </div>
+
+              {passwordError && (
+                <p style={{ color: "#ff6b6b", marginBottom: "12px" }}>{passwordError}</p>
+              )}
+              {passwordSuccess && (
+                <p style={{ color: "#4ade80", marginBottom: "12px" }}>{passwordSuccess}</p>
+              )}
+
+              <form onSubmit={handleChangePassword} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                <input
+                  type="password"
+                  placeholder="Current Password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  required
+                  style={{ padding: "10px" }}
+                />
+
+                <input
+                  type="password"
+                  placeholder="New Password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  required
+                  style={{ padding: "10px" }}
+                />
+
+                <div
+                  style={{
+                    padding: "10px 12px",
+                    backgroundColor: "#22242d",
+                    borderRadius: "8px",
+                    border: "1px solid #2e303a",
+                    fontSize: "0.85rem",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "4px",
+                  }}
+                >
+                  {newPasswordChecks.map((check) => (
+                    <span
+                      key={check.label}
+                      style={{ color: check.met ? "#4ade80" : "#9ca3af" }}
+                    >
+                      {check.met ? "✓" : "○"} {check.label}
+                    </span>
+                  ))}
+                </div>
+
+                <input
+                  type="password"
+                  placeholder="Confirm New Password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  required
+                  style={{ padding: "10px" }}
+                />
+
+                <div style={{ display: "flex", gap: "10px", marginTop: "4px" }}>
+                  <button
+                    type="submit"
+                    style={{
+                      flex: 1,
+                      padding: "10px",
+                      cursor: "pointer",
+                      backgroundColor: "#2563eb",
+                      color: "#ffffff",
+                      border: "none",
+                      fontWeight: 600,
+                    }}
+                  >
+                    Update Password
+                  </button>
+                  <button type="button" onClick={closePasswordModal} style={{ padding: "10px 16px", cursor: "pointer" }}>
+                    Close
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
         )}
       </div>
     );
@@ -304,7 +512,7 @@ function App() {
               gap: "4px",
             }}
           >
-            {passwordChecks.map((check) => (
+            {signupPasswordChecks.map((check) => (
               <span
                 key={check.label}
                 style={{ color: check.met ? "#4ade80" : "#9ca3af" }}

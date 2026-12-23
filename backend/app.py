@@ -122,6 +122,48 @@ def login():
     }), 200
 
 
+@app.route("/api/change-password", methods=["POST"])
+def change_password():
+    data = request.get_json() or {}
+
+    user_id = data.get("user_id")
+    current_password = data.get("current_password", "")
+    new_password = data.get("new_password", "")
+
+    if not user_id or not current_password or not new_password:
+        return jsonify({"error": "Current password and new password are required"}), 400
+
+    if new_password == current_password:
+        return jsonify({"error": "New password must be different from your current password"}), 400
+
+    password_error = validate_password_strength(new_password)
+    if password_error:
+        return jsonify({"error": password_error}), 400
+
+    conn = get_db_connection()
+    try:
+        user = conn.execute(
+            "SELECT id, password_hash FROM users WHERE id = ?",
+            (user_id,)
+        ).fetchone()
+
+        if user is None:
+            return jsonify({"error": "User not found"}), 404
+
+        if not check_password_hash(user["password_hash"], current_password):
+            return jsonify({"error": "Current password is incorrect"}), 401
+
+        new_hash = generate_password_hash(new_password)
+        conn.execute(
+            "UPDATE users SET password_hash = ? WHERE id = ?",
+            (new_hash, user_id)
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return jsonify({"message": "Password updated successfully"}), 200
+
 
 @app.route("/api/groups", methods=["POST"])
 def create_group():
