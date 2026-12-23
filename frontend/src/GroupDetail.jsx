@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { exportGroupCsv } from "./exportCsv";
 
 const API_BASE = "http://127.0.0.1:5000";
 
@@ -370,6 +371,22 @@ function GroupDetail({ group, user, onBack }) {
           }}
         >
           Members ({members.length})
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            exportGroupCsv({ group, members, expenses, settlements, balances, suggestedSettlements })
+          }
+          style={{
+            flex: 1,
+            minWidth: "130px",
+            padding: "11px 16px",
+            cursor: "pointer",
+            fontWeight: 600,
+          }}
+        >
+          Export CSV
         </button>
       </div>
 
