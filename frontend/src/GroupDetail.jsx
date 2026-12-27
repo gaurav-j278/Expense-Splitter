@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { exportGroupCsv } from "./exportCsv";
 
-const API_BASE = "http://127.0.0.1:5000";
+const API_BASE = import.meta.env.VITE_API_URL || "http://127.0.0.1:5000";
 
 function formatRupees(paise) {
   return `₹${(Math.abs(paise) / 100).toFixed(2)}`;

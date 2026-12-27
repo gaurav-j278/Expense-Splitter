@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react";
 import GroupDetail from "./GroupDetail";
 
+const API_BASE = import.meta.env.VITE_API_URL || "http://127.0.0.1:5000";
+
 function getPasswordChecks(pw) {
   return [
     { label: "At least 8 characters", met: pw.length >= 8 },
@@ -63,7 +65,7 @@ function App() {
 
     async function fetchGroups() {
       try {
-        const response = await fetch(`http://127.0.0.1:5000/api/groups?user_id=${user.id}`);
+        const response = await fetch(`${API_BASE}/api/groups?user_id=${user.id}`);
         const data = await response.json();
         if (response.ok) {
           setGroups(data.groups);
@@ -94,7 +96,7 @@ function App() {
       : { name, email, password };
 
     try {
-      const response = await fetch(`http://127.0.0.1:5000${endpoint}`, {
+      const response = await fetch(`${API_BASE}${endpoint}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -121,7 +123,7 @@ function App() {
     setGroupError("");
 
     try {
-      const response = await fetch("http://127.0.0.1:5000/api/groups", {
+      const response = await fetch(`${API_BASE}/api/groups`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: groupName, created_by: user.id }),
@@ -146,7 +148,7 @@ function App() {
     setJoinError("");
 
     try {
-      const response = await fetch("http://127.0.0.1:5000/api/groups/join", {
+      const response = await fetch(`${API_BASE}/api/groups/join`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ invite_code: joinCode, user_id: user.id }),
@@ -192,7 +194,7 @@ function App() {
     }
 
     try {
-      const response = await fetch("http://127.0.0.1:5000/api/change-password", {
+      const response = await fetch(`${API_BASE}/api/change-password`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
